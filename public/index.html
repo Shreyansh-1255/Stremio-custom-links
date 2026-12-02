@@ -23,7 +23,7 @@ button,.switch,.pills button,.rowbtns button,.s-clear,.chip>button,.list-row,.ro
 a,img{-webkit-user-drag:none}
 a,button,.list-row,.pills button,.rowbtns button,.s-clear,.chip>button,.switch{touch-action:manipulation}
 input,textarea{-webkit-user-select:text;user-select:text}
-textarea{resize:none;min-height:84px}
+textarea{resize:none;min-height:118px}
 input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 input[type=number]{-moz-appearance:textfield;appearance:textfield}
 svg{display:block}
@@ -270,11 +270,12 @@ input:focus-visible,textarea:focus-visible,select:focus-visible{outline:none}
           <label>Episode <input id="fEp" type="number" inputmode="numeric" min="1" max="999" placeholder="2"></label>
         </div>
       </div>
-      <label>Description shown under the title
-        <textarea id="fDesc" maxlength="600" placeholder="e.g. The.Shawshank.Redemption.1994.720p.BluRay.Hindi.English.DD5.1.x264.ESubs.mkv"></textarea>
-      </label>
       <label>Video link
         <input id="fUrl" type="url" placeholder="https://example.com/video.mkv" autocapitalize="none" autocorrect="off" spellcheck="false">
+        <div class="hint" id="fUrlHint" hidden></div>
+      </label>
+      <label>Description shown under the title
+        <textarea id="fDesc" rows="5" maxlength="600" placeholder="Paste the video link first: the file name and size are filled in here. Then add the Quality, Language and Source."></textarea>
       </label>
       <div class="actions">
         <button class="btn primary" id="add">Add link</button>
@@ -766,6 +767,50 @@ $('fDesc').addEventListener('input', () => {
   if(/\\[nr]/.test(v)) $('fDesc').value = v.replace(/\\r\\n|\\n|\\r/g, '\n');
 });
 
+/* ---------- description filled in from the video link ---------- */
+// Paste the video link and the description gets the file name and size; the other
+// lines are left empty for you to fill. It never overwrites text you wrote yourself.
+let autoDesc = '', peekTimer = null, peekSeq = 0;
+function fmtSize1(n){
+  n = Number(n); if(!(n > 0)) return '';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0;
+  while(n >= 1024 && i < u.length - 1){ n /= 1024; i++; }
+  return (i >= 2 ? n.toFixed(1) : n.toFixed(0)) + ' ' + u[i];
+}
+function descTemplate(first, size){
+  return '\u{1F37F} ' + (first || '') + '\n\u{1F3AC} Quality: \n\u{1F310} Language: \n\u{1F6F0}\uFE0F Source: \n\u{1F4BE} File Size: ' + fmtSize1(size);
+}
+// lines of the template that were left empty are dropped when saving
+function dropEmptyFields(t){
+  return String(t || '').split('\n').filter(x => !/^[^\p{L}\p{N}]*(Quality|Language|Source|File Size)\s*:\s*$/iu.test(x.trim())).join('\n');
+}
+function fDescIsMine(){ const v = $('fDesc').value; return v.trim() !== '' && v !== autoDesc; }
+async function peekUrl(u){
+  if(fDescIsMine()) return;
+  const seq = ++peekSeq, hint = $('fUrlHint');
+  hint.hidden = false; hint.textContent = 'Reading file name and size\u2026';
+  try{
+    const r = await call('peek', { url: u });
+    if(seq !== peekSeq || $('fUrl').value.trim() !== u) return;
+    if(fDescIsMine()){ hint.hidden = true; return; }
+    if(!r.fname && !r.size){ hint.textContent = (r.error || 'Could not read this link') + '. Write the description yourself.'; return; }
+    const title = selected ? selected.name + (selected.year ? ' (' + selected.year + ')' : '') : '';
+    autoDesc = descTemplate(r.fname || title, r.size);
+    $('fDesc').value = autoDesc;
+    hint.textContent = 'File name and size filled in below. Add the Quality, Language and Source.';
+  }catch(e){
+    if(seq !== peekSeq) return;
+    if(e.status === 401) return handleErr(e);
+    hint.textContent = e.message;
+  }
+}
+$('fUrl').addEventListener('input', () => {
+  clearTimeout(peekTimer);
+  const u = $('fUrl').value.trim();
+  if(!/^https?:\/\/\S+$/i.test(u)){ peekSeq++; $('fUrlHint').hidden = true; return; }
+  peekTimer = setTimeout(() => peekUrl(u), 500);
+});
+
 /* ---------- links list ---------- */
 const PAGE = 20;
 let shown = PAGE;
@@ -847,6 +892,7 @@ $('filter').addEventListener('input', () => { shown = PAGE; render(); });
 function startEdit(l){
   editingId = l.id;
   selected = l.imdb ? { imdb: l.imdb, type: l.type, name: l.name, year: '', poster: l.poster || '' } : null;
+  autoDesc = ''; peekSeq++; $('fUrlHint').hidden = true;
   $('fDesc').value = normDesc(l.desc);
   $('fUrl').value = l.url;
   $('epSwitch').setAttribute('aria-checked', String(!(selected && l.se)));
@@ -868,6 +914,7 @@ function stopEdit(){
   editingId = null;
   selected = null;
   $('fDesc').value = ''; $('fUrl').value = '';
+  autoDesc = ''; peekSeq++; $('fUrlHint').hidden = true;
   $('epSwitch').setAttribute('aria-checked', 'true');
   $('fSe').value = ''; $('fEp').value = '';
   epWant = null; epImdb = null; epSeasons = null; epLoading = false;
@@ -891,7 +938,7 @@ function handleErr(e, msgId){
 let saving = false;
 $('add').onclick = async () => {
   if(saving) return;
-  const desc = normDesc($('fDesc').value), url = $('fUrl').value.trim();
+  const desc = normDesc(dropEmptyFields(normDesc($('fDesc').value))), url = $('fUrl').value.trim();
   setMsg('fMsg', '');
   if(!selected) return setMsg('fMsg', 'Search the movie or series by name and select it first.', 'err');
   if(!desc) return setMsg('fMsg', 'Enter the description.', 'err');
