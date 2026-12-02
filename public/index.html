@@ -726,9 +726,9 @@ async function probeLink(id){
 }
 function probeMsg(l){
   if(!l) return null;
-  if(l.size && l.hash) return 'File info saved: ' + fmtSize(l.size) + ' + subtitle hash';
-  if(l.size) return 'Saved the size (' + fmtSize(l.size) + '). ' + (l.perr || 'The hash could not be read.');
-  return 'Could not read this file. ' + (l.perr || '') + ' It will still play.';
+  if(l.size && l.hash) return 'Link saved. Subtitle info read from the link: ' + fmtSize(l.size) + ' + hash.';
+  if(l.size) return 'Link saved. Size read (' + fmtSize(l.size) + '), but not the hash. ' + (l.perr || '');
+  return 'Link saved. Could not read the file info. ' + (l.perr || '') + ' It will still play.';
 }
 async function probeInBackground(id, prefix){
   showToast((prefix ? prefix + ' ' : '') + 'Reading file info\u2026');
@@ -782,32 +782,48 @@ function descTemplate(first, size){
 }
 // lines of the template that were left empty are dropped when saving
 function dropEmptyFields(t){
-  return String(t || '').split('\n').filter(x => !/^[^\p{L}\p{N}]*(Quality|Language|Source|File Size)\s*:\s*$/iu.test(x.trim())).join('\n');
+  return String(t || '').split('\n').filter(x => /[\p{L}\p{N}]/u.test(x) && !/^[^\p{L}\p{N}]*(Quality|Language|Source|File Size)\s*:\s*$/iu.test(x.trim())).join('\n');
 }
 function fDescIsMine(){ const v = $('fDesc').value; return v.trim() !== '' && v !== autoDesc; }
+function selectedTitle(){ return selected ? selected.name + (selected.year ? ' (' + selected.year + ')' : '') : ''; }
+// the template shows up the moment a link is pasted; the file name and size follow
+function showTemplate(){
+  autoDesc = descTemplate(selectedTitle(), null);
+  $('fDesc').value = autoDesc;
+}
+// put the file name and size into the template without touching what you typed
+function applyPeek(first, size){
+  const cur = $('fDesc').value, a = autoDesc.split('\n'), c = cur.split('\n');
+  const n = descTemplate(first, size).split('\n');
+  if(cur === autoDesc){ autoDesc = n.join('\n'); $('fDesc').value = autoDesc; return; }
+  if(c.length === a.length && c[0] === a[0] && c[c.length - 1] === a[a.length - 1]){
+    c[0] = n[0]; c[c.length - 1] = n[n.length - 1];
+    $('fDesc').value = c.join('\n');
+  }
+}
 async function peekUrl(u){
-  if(fDescIsMine()) return;
-  const seq = ++peekSeq, hint = $('fUrlHint');
+  const hint = $('fUrlHint');
+  const seq = ++peekSeq;
   hint.hidden = false; hint.textContent = 'Reading file name and size\u2026';
   try{
     const r = await call('peek', { url: u });
     if(seq !== peekSeq || $('fUrl').value.trim() !== u) return;
-    if(fDescIsMine()){ hint.hidden = true; return; }
-    if(!r.fname && !r.size){ hint.textContent = (r.error || 'Could not read this link') + '. Write the description yourself.'; return; }
-    const title = selected ? selected.name + (selected.year ? ' (' + selected.year + ')' : '') : '';
-    autoDesc = descTemplate(r.fname || title, r.size);
-    $('fDesc').value = autoDesc;
+    if(!r.fname && !r.size){ hint.textContent = (r.error || 'Could not read this link') + '. Fill the details yourself.'; return; }
+    applyPeek(r.fname || selectedTitle(), r.size);
     hint.textContent = 'File name and size filled in below. Add the Quality, Language and Source.';
   }catch(e){
     if(seq !== peekSeq) return;
     if(e.status === 401) return handleErr(e);
-    hint.textContent = e.message;
+    hint.textContent = /unknown action/i.test(e.message)
+      ? 'The server is out of date: upload api/links.js and api/_probe.js to GitHub and redeploy. You can still fill the details yourself.'
+      : e.message + '. Fill the details yourself.';
   }
 }
 $('fUrl').addEventListener('input', () => {
   clearTimeout(peekTimer);
   const u = $('fUrl').value.trim();
   if(!/^https?:\/\/\S+$/i.test(u)){ peekSeq++; $('fUrlHint').hidden = true; return; }
+  if(!fDescIsMine()) showTemplate();
   peekTimer = setTimeout(() => peekUrl(u), 500);
 });
 
