@@ -1,4 +1,4 @@
-# Stremio Custom Links (v5.7.1)
+# Stremio Custom Links (v5.8.0)
 
 A Stremio addon (works in Nuvio too) to attach your own video links to movies and series. Titles are found by **searching the name** (IMDb suggestions first, then Cinemeta). The addon has **no catalog and no poster of its own** — every link plays directly on the original movie/series card. Every user gets a personal page and install URL, protected by their own password. Built without the Stremio addon SDK.
 
@@ -49,6 +49,20 @@ Vercel serverless functions, Upstash Redis, plain HTML. No dependencies.
 - Keep your install URL private: it contains the secret key, and anyone who has it can see your links (video URLs may contain tokens), but not change them.
 - Search and meta results are cached in Redis for 10 minutes. No request limits — even one typed character searches.
 - Each link stores the title's poster (for the manager page list only — the addon itself adds no catalog).
+
+## Description filled in from the link
+
+Paste the **Video link** first: the server takes a quick look at the file (`peek`, ~64 KB) and the description is filled with the file name and size; Quality, Language and Source are left empty for you to write:
+
+```
+🍿 <file name>
+🎬 Quality:
+🌐 Language:
+🛰️ Source:
+💾 File Size: 28.0 GB
+```
+
+Text you wrote yourself is never overwritten, and template lines you leave empty are dropped when the link is saved. If the host does not allow the check, nothing is filled in.
 
 ## Multi-line description
 
