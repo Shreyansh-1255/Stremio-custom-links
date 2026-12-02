@@ -2,7 +2,9 @@
 // cookie is missing; on success the server sets a 30-day HttpOnly session
 // cookie, so page reloads never ask the password again until Logout clears
 // it (or the cookie is gone).
-// action: list | add | update | delete | probe | key | rotate | logout
+// action: list | add | update | delete | probe | import | key | rotate | logout
+// import {links:[...]}: adds links exported from this page (any account), skipping
+// invalid ones and ones that already exist; returns {links, added, duplicates, invalid, overLimit}
 // key: returns {key}, the secret part of the install URL (created on first use)
 // rotate: makes a new key; the old install URL stops working
 // probe {id}: reads the file's size, OpenSubtitles hash and name from the video
@@ -18,7 +20,49 @@ const L = require('./_lib');
 const { probe } = require('./_probe');
 
 const MAX_LINKS = 200;
+const MAX_DESC = 600;
+
+// Descriptions can be several lines. A typed/pasted literal "\n" (backslash + n, as
+// copied from another addon's JSON) becomes a real line break.
+function normDesc(v) {
+  return String(v || '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\\r\\n|\\n|\\r/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
 const IMDB_RE = /^tt\d{5,}$/;
+
+// Cleans one link from an export file; null when it is not usable.
+function cleanImported(r) {
+  if (!r || typeof r !== 'object') return null;
+  const imdb = String(r.imdb || '').trim().toLowerCase();
+  const type = String(r.type || '').trim().toLowerCase();
+  const metaName = String(r.name || r.metaName || '').trim().slice(0, 200);
+  const desc = normDesc(r.desc).slice(0, MAX_DESC);
+  const url = String(r.url || '').trim().slice(0, 2000);
+  let poster = String(r.poster || '').trim().slice(0, 500);
+  if (!IMDB_RE.test(imdb) || (type !== 'movie' && type !== 'series') || !metaName || !desc || !L.validUrl(url)) return null;
+  if (poster && !L.validUrl(poster)) poster = '';
+  let se = null, ep = null;
+  const hasSe = r.se !== undefined && r.se !== null && r.se !== '';
+  const hasEp = r.ep !== undefined && r.ep !== null && r.ep !== '';
+  if (type === 'series' && (hasSe || hasEp)) {
+    if (hasSe !== hasEp) return null;
+    se = Math.trunc(Number(r.se)); ep = Math.trunc(Number(r.ep));
+    if (!Number.isFinite(se) || !Number.isFinite(ep) || se < 1 || ep < 1 || se > 999 || ep > 999) return null;
+  }
+  const size = Number.isSafeInteger(Number(r.size)) && Number(r.size) > 0 ? Number(r.size) : null;
+  const hash = /^[a-f0-9]{16}$/.test(String(r.hash || '')) ? String(r.hash) : null;
+  const fname = r.fname ? String(r.fname).slice(0, 250) : null;
+  return {
+    id: crypto.randomBytes(5).toString('hex'),
+    imdb, type, name: metaName, desc, url, poster, se, ep,
+    size, hash, fname, perr: null, probed: null,
+    added: Date.now()
+  };
+}
 
 module.exports = async (req, res) => {
   if (req.method === 'OPTIONS') return L.send(res, 204, {});
@@ -91,8 +135,26 @@ module.exports = async (req, res) => {
       return L.send(res, 200, fresh.links || []);
     }
 
+    if (action === 'import') {
+      if (!Array.isArray(b.links)) return L.send(res, 400, { error: 'No links to import' });
+      const seen = new Set(links.map(l => [l.imdb, l.se, l.ep, l.url].join('|')));
+      let added = 0, duplicates = 0, invalid = 0, overLimit = 0;
+      for (const raw of b.links.slice(0, 1000)) {
+        const rec = cleanImported(raw);
+        if (!rec) { invalid++; continue; }
+        const k = [rec.imdb, rec.se, rec.ep, rec.url].join('|');
+        if (seen.has(k)) { duplicates++; continue; }
+        if (links.length >= MAX_LINKS) { overLimit++; continue; }
+        seen.add(k); links.push(rec); added++;
+      }
+      if (b.links.length > 1000) invalid += b.links.length - 1000;
+      user.links = links;
+      await L.saveUser(name, user);
+      return L.send(res, 200, { links, added, duplicates, invalid, overLimit });
+    }
+
     if (action === 'add' || action === 'update') {
-      const desc = String(b.desc || '').trim().slice(0, 300);
+      const desc = normDesc(b.desc).slice(0, MAX_DESC);
       const url = String(b.url || '').trim().slice(0, 2000);
       const imdb = String(b.imdb || '').trim().toLowerCase();
       const type = String(b.type || '').trim().toLowerCase();
