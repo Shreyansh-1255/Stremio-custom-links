@@ -1,4 +1,4 @@
-# Stremio Custom Links (v5.6.0)
+# Stremio Custom Links (v5.7.1)
 
 A Stremio addon (works in Nuvio too) to attach your own video links to movies and series. Titles are found by **searching the name** (IMDb suggestions first, then Cinemeta). The addon has **no catalog and no poster of its own** — every link plays directly on the original movie/series card. Every user gets a personal page and install URL, protected by their own password. Built without the Stremio addon SDK.
 
@@ -50,6 +50,10 @@ Vercel serverless functions, Upstash Redis, plain HTML. No dependencies.
 - Search and meta results are cached in Redis for 10 minutes. No request limits — even one typed character searches.
 - Each link stores the title's poster (for the manager page list only — the addon itself adds no catalog).
 
-## Link expiry
+## Multi-line description
 
-Some links (for example TorBox CDN links) carry an expiry time inside their `token`. The page reads it in your browser and shows **Expires in 40 min** / **Link expired** on each card, plus a warning above the list. Edit the link and paste a fresh one: if the video file is the same, its size and subtitle hash are kept.
+The description can have several lines (up to 600 characters), shown line by line on the page and in the Stremio stream card. A typed or pasted literal `\n` (as copied from another addon's JSON) is turned into a real line break. The file name sent to subtitle addons is the line that ends in a video extension (`.mkv`, `.mp4`, ...) with emoji in front removed.
+
+## Export / import
+
+**Export** (on the Your links card) downloads all attached links as a JSON file (`custom-links-<username>-<date>.json`; title, description, video URL, season/episode, and the size / hash / file name already read). **Import** reads such a file (or pasted JSON) into the logged-in account: invalid entries and links that already exist are skipped, and the 200-link limit still applies. Use it to copy your links to another account. The file contains your video URLs (some carry tokens), so keep it private.
