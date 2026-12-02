@@ -124,7 +124,9 @@ async function probe(url, opts = {}) {
       out.error = 'The host answered HTTP ' + res.status;
     }
     if (size) out.size = size;
-    if (size && head && head.length === CHUNK && size >= CHUNK * 2) {
+    if (opts.headOnly) {
+      // quick look (size + name) while the form is being filled: no hash, no second request
+    } else if (size && head && head.length === CHUNK && size >= CHUNK * 2) {
       const b = await ranged(a.finalUrl.href, size - CHUNK, size - 1, opts);
       if (b.res.status === 206) {
         const cr = parseContentRange(b.res.headers.get('content-range'));
