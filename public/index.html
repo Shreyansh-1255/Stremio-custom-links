@@ -117,7 +117,7 @@ select option{background:var(--surface-2);color:var(--text)}
 .modal p{font-size:12.5px;color:var(--muted);line-height:1.5;margin:0}
 .modal .target{font-size:13px;padding:9px 11px;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;margin:10px 0 2px;min-width:0}
 .modal .target b{display:block;font-family:'Fraunces',serif;font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.modal .target small{display:block;color:var(--muted);font-size:11px;margin-top:2px;line-height:1.4}
+.modal .target small{white-space:pre-line;display:block;color:var(--muted);font-size:11px;margin-top:2px;line-height:1.4}
 
 /* ---------- toast (OpenStream playToast style) ---------- */
 #clToast{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));max-width:420px;margin:0 auto;z-index:1000;display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;background:var(--surface-2);color:var(--text);border:1px solid var(--gold);font-size:13px;line-height:1.35;box-shadow:0 8px 30px rgba(0,0,0,.5);opacity:0;transform:translateY(16px);pointer-events:none;transition:opacity .2s,transform .2s}
@@ -167,12 +167,10 @@ input:focus-visible,textarea:focus-visible,select:focus-visible{outline:none}
 .link-row .li{flex:1;min-width:0;display:flex;flex-direction:column}
 .link-row .li b,.link-row .li small{overflow-wrap:anywhere;word-break:break-word}
 .link-row .li b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:1px}
-.link-row .li small.d{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.link-row .li small.d{white-space:pre-line;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
 .link-row .li small.host{font-size:11px;opacity:.7;margin-top:3px}
 .tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:5px}
 .tags .count{margin:0;padding:1px 8px}
-.count.bad{color:var(--danger-ink);border-color:var(--danger)}
-.count.warn{color:var(--gold);border-color:var(--gold)}
 .rowbtns{margin-top:auto;padding-top:10px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .rowbtns button{height:32px;padding:0 4px;font-size:11.5px;white-space:nowrap}
 .more{display:block;width:100%;margin-top:10px}
@@ -273,11 +271,10 @@ input:focus-visible,textarea:focus-visible,select:focus-visible{outline:none}
         </div>
       </div>
       <label>Description shown under the title
-        <textarea id="fDesc" maxlength="300" placeholder="e.g. The.Shawshank.Redemption.1994.720p.BluRay.Hindi.English.DD5.1.x264.ESubs.mkv"></textarea>
+        <textarea id="fDesc" maxlength="600" placeholder="e.g. The.Shawshank.Redemption.1994.720p.BluRay.Hindi.English.DD5.1.x264.ESubs.mkv"></textarea>
       </label>
       <label>Video link
         <input id="fUrl" type="url" placeholder="https://example.com/video.mkv" autocapitalize="none" autocorrect="off" spellcheck="false">
-        <div class="hint" id="fUrlHint" hidden></div>
       </label>
       <div class="actions">
         <button class="btn primary" id="add">Add link</button>
@@ -289,8 +286,11 @@ input:focus-visible,textarea:focus-visible,select:focus-visible{outline:none}
 
     <section class="card" id="listCard">
       <h2>Your links <span id="count" class="count"></span></h2>
-      <p class="msg err" id="expNote" hidden></p>
-      <div class="actions" style="margin:0 0 10px"><button class="btn small" id="checkInfo" type="button" hidden>Check file info</button></div>
+      <div class="actions" style="margin:0 0 10px">
+        <button class="btn small" id="exportBtn" type="button">Export</button>
+        <button class="btn small" id="importBtn" type="button">Import</button>
+        <button class="btn small" id="checkInfo" type="button" hidden>Check file info</button>
+      </div>
       <input class="filter" id="filter" type="search" placeholder="Filter your links" autocomplete="off" hidden>
       <div id="list"></div>
     </section>
@@ -319,6 +319,21 @@ input:focus-visible,textarea:focus-visible,select:focus-visible{outline:none}
     <div class="actions">
       <button class="btn" id="delCancel">Cancel</button>
       <button class="btn danger" id="delConfirm">Delete</button>
+    </div>
+  </div>
+</div>
+
+<!-- Import links -->
+<div class="overlay" id="impOverlay">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="impTitle">
+    <h3 id="impTitle">Import links</h3>
+    <p>Choose a file exported from this page (from any account), or paste its JSON. Links you already have are skipped.</p>
+    <input type="file" id="impFile" accept=".json,application/json" style="margin-top:12px">
+    <textarea id="impText" rows="5" placeholder="Or paste the exported JSON here" style="margin-top:8px" spellcheck="false"></textarea>
+    <div class="msg" id="impMsg" role="alert"></div>
+    <div class="actions">
+      <button class="btn" id="impCancel" type="button">Cancel</button>
+      <button class="btn primary" id="impGo" type="button">Import</button>
     </div>
   </div>
 </div>
@@ -736,42 +751,20 @@ $('checkInfo').onclick = async () => {
   if(acct) showToast('File info saved for ' + ok + ' of ' + todo.length + ' links', ok === 0);
 };
 
-/* ---------- link expiry (read from the link's own token, nothing is sent anywhere) ---------- */
-function linkExpiry(url){
-  try{
-    const u = new URL(url);
-    const tok = u.searchParams.get('token');
-    if(tok && tok.split('.').length === 3){
-      const p = JSON.parse(atob(tok.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
-      if(Number(p.exp) > 1e9) return Number(p.exp) * 1000;
-    }
-    for(const k of ['expires', 'exp', 'Expires']){
-      const v = Number(u.searchParams.get(k));
-      if(v > 1e9 && v < 4e9) return v * 1000;
-    }
-  }catch(_){}
-  return null;
+/* ---------- multi-line description ---------- */
+// A literal "\n" (backslash + n, e.g. copied from another addon's JSON) is a line break.
+function normDesc(v){
+  return String(v || '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\\r\\n|\\n|\\r/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
-function expiryTag(exp){
-  const ms = exp - Date.now();
-  if(ms <= 0) return { text: 'Link expired', cls: 'bad' };
-  const m = Math.ceil(ms / 60000);
-  if(m < 60) return { text: 'Expires in ' + m + ' min', cls: m <= 15 ? 'warn' : '' };
-  const h = Math.round(ms / 3600000);
-  if(h < 48) return { text: 'Expires in ' + h + ' h', cls: '' };
-  return { text: 'Expires in ' + Math.round(h / 24) + ' days', cls: '' };
-}
-$('fUrl').addEventListener('input', () => {
-  const exp = linkExpiry($('fUrl').value.trim());
-  const hint = $('fUrlHint');
-  if(!exp){ hint.hidden = true; return; }
-  const t = expiryTag(exp);
-  hint.hidden = false;
-  hint.textContent = t.cls === 'bad' ? 'This link has already expired. Copy a fresh one.' : t.text + '. After that, edit this link and paste a fresh one.';
+$('fDesc').addEventListener('input', () => {
+  const v = $('fDesc').value;
+  if(/\\[nr]/.test(v)) $('fDesc').value = v.replace(/\\r\\n|\\n|\\r/g, '\n');
 });
-setInterval(() => {
-  if(!$('app').hidden && !$('delOverlay').classList.contains('open') && links.some(l => linkExpiry(l.url))) render();
-}, 60000);
 
 /* ---------- links list ---------- */
 const PAGE = 20;
@@ -780,9 +773,6 @@ function render(){
   $('count').textContent = links.length ? String(links.length) : '';
   const q = $('filter').value.trim().toLowerCase();
   $('filter').hidden = links.length < 6;
-  const nExpired = links.filter(l => { const e = linkExpiry(l.url); return e && e <= Date.now(); }).length;
-  $('expNote').hidden = !nExpired;
-  $('expNote').textContent = nExpired + (nExpired === 1 ? ' link has' : ' links have') + ' expired. Tap Edit and paste a fresh link.';
   const missing = links.filter(l => l.imdb && !l.size).length;
   $('checkInfo').hidden = !missing;
   if(!probing) $('checkInfo').textContent = 'Check file info (' + missing + ')';
@@ -794,7 +784,7 @@ function render(){
     return;
   }
   // newest first; filter by title / description
-  const all = links.slice().reverse().filter(l => !q || ((l.imdb ? l.name : l.title) + ' ' + (l.desc || '')).toLowerCase().includes(q));
+  const all = links.slice().reverse().filter(l => !q || ((l.imdb ? l.name : l.title) + ' ' + normDesc(l.desc)).toLowerCase().includes(q));
   if(!all.length){
     const e = document.createElement('div'); e.className = 'empty'; e.textContent = 'No links match your filter.';
     list.appendChild(e);
@@ -822,15 +812,9 @@ function render(){
       pill.title = l.perr || 'Subtitles may not match until the file info is read';
       tags.appendChild(pill);
     }
-    const exp = linkExpiry(l.url);
-    if(exp){
-      const t = expiryTag(exp);
-      const pill = document.createElement('span'); pill.className = 'count' + (t.cls ? ' ' + t.cls : ''); pill.textContent = t.text;
-      tags.insertBefore(pill, tags.firstChild);
-    }
     if(tags.children.length) li.appendChild(tags);
     if(l.desc){
-      const d = document.createElement('small'); d.className = 'd'; d.textContent = l.desc; d.title = l.desc;
+      const dd = normDesc(l.desc); const d = document.createElement('small'); d.className = 'd'; d.textContent = dd; d.title = dd;
       li.appendChild(d);
     }
     const h = [hostOf(l.url), fmtSize(l.size)].filter(Boolean).join(' \u00b7 ');
@@ -863,7 +847,7 @@ $('filter').addEventListener('input', () => { shown = PAGE; render(); });
 function startEdit(l){
   editingId = l.id;
   selected = l.imdb ? { imdb: l.imdb, type: l.type, name: l.name, year: '', poster: l.poster || '' } : null;
-  $('fDesc').value = l.desc || '';
+  $('fDesc').value = normDesc(l.desc);
   $('fUrl').value = l.url;
   $('epSwitch').setAttribute('aria-checked', String(!(selected && l.se)));
   $('fSe').value = (selected && l.se) ? l.se : '';
@@ -907,7 +891,7 @@ function handleErr(e, msgId){
 let saving = false;
 $('add').onclick = async () => {
   if(saving) return;
-  const desc = $('fDesc').value.trim(), url = $('fUrl').value.trim();
+  const desc = normDesc($('fDesc').value), url = $('fUrl').value.trim();
   setMsg('fMsg', '');
   if(!selected) return setMsg('fMsg', 'Search the movie or series by name and select it first.', 'err');
   if(!desc) return setMsg('fMsg', 'Enter the description.', 'err');
@@ -939,12 +923,63 @@ $('add').onclick = async () => {
 };
 $('cancel').onclick = () => { stopEdit(); setMsg('msg', ''); setMsg('fMsg', ''); };
 
+/* ---------- export / import (JSON) ---------- */
+function exportLinks(){
+  const list = links.filter(l => l.imdb);
+  if(!list.length) return showToast('Nothing to export yet', true);
+  const data = {
+    app: 'stremio-custom-links', version: 1, exportedAt: new Date().toISOString(),
+    links: list.map(l => ({
+      imdb: l.imdb, type: l.type, name: l.name, desc: l.desc, url: l.url, poster: l.poster || '',
+      se: l.se ?? null, ep: l.ep ?? null, size: l.size || null, hash: l.hash || null, fname: l.fname || null
+    }))
+  };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'custom-links-' + acct + '-' + new Date().toISOString().slice(0, 10) + '.json';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  const skipped = links.length - list.length;
+  showToast('Exported ' + list.length + ' links. Keep the file private' + (skipped ? ' (' + skipped + ' old unattached links skipped)' : '') + '.');
+}
+$('exportBtn').onclick = exportLinks;
+
+function openImport(){ $('impText').value = ''; $('impFile').value = ''; setMsg('impMsg', ''); $('impOverlay').classList.add('open'); }
+function closeImport(){ $('impOverlay').classList.remove('open'); }
+$('importBtn').onclick = openImport;
+$('impCancel').onclick = closeImport;
+$('impOverlay').addEventListener('click', e => { if(e.target === $('impOverlay')) closeImport(); });
+$('impFile').addEventListener('change', async () => {
+  const f = $('impFile').files[0]; if(!f) return;
+  if(f.size > 4e6) return setMsg('impMsg', 'This file is too big.', 'err');
+  $('impText').value = await f.text(); setMsg('impMsg', '');
+});
+$('impGo').onclick = async () => {
+  let data;
+  try{ data = JSON.parse($('impText').value.trim()); }catch{ return setMsg('impMsg', 'This is not valid JSON.', 'err'); }
+  const arr = Array.isArray(data) ? data : (data && Array.isArray(data.links) ? data.links : null);
+  if(!arr || !arr.length) return setMsg('impMsg', 'No links found in this JSON.', 'err');
+  $('impGo').disabled = true; setMsg('impMsg', '');
+  try{
+    const r = await call('import', { links: arr });
+    links = r.links; shown = PAGE; closeImport(); render();
+    const parts = ['Imported ' + r.added + (r.added === 1 ? ' link' : ' links')];
+    if(r.duplicates) parts.push(r.duplicates + ' already existed');
+    if(r.invalid) parts.push(r.invalid + ' invalid skipped');
+    if(r.overLimit) parts.push(r.overLimit + ' over the limit');
+    showToast(parts.join(', '), r.added === 0);
+  }catch(e){
+    if(e.status === 401){ closeImport(); handleErr(e); } else setMsg('impMsg', e.message, 'err');
+  }finally{ $('impGo').disabled = false; }
+};
+
 /* ---------- delete confirmation ---------- */
 let pendingDelete = null;
 function askDelete(l){
   pendingDelete = l;
   $('delName').textContent = l.imdb ? l.name : l.title;
-  $('delDesc').textContent = l.desc || '';
+  $('delDesc').textContent = normDesc(l.desc);
   $('delOverlay').classList.add('open');
   $('delCancel').focus();
 }
@@ -963,6 +998,7 @@ $('delConfirm').onclick = async () => {
 };
 document.addEventListener('keydown', e => {
   if(e.key === 'Escape' && $('delOverlay').classList.contains('open')) closeDelete();
+  if(e.key === 'Escape' && $('impOverlay').classList.contains('open')) closeImport();
 });
 
 /* ---------- install ---------- */
