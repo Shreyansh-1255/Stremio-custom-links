@@ -1,4 +1,4 @@
-# Stremio Custom Links (v5.8.0)
+# Stremio Custom Links (v5.8.1)
 
 A Stremio addon (works in Nuvio too) to attach your own video links to movies and series. Titles are found by **searching the name** (IMDb suggestions first, then Cinemeta). The addon has **no catalog and no poster of its own** — every link plays directly on the original movie/series card. Every user gets a personal page and install URL, protected by their own password. Built without the Stremio addon SDK.
 
