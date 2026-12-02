@@ -17,17 +17,31 @@ const L = require('./_lib');
 // (OpenSubtitles etc.) so they can find subtitles for this exact file.
 const VIDEO_EXT = /\.(mkv|mp4|avi|webm|mov|m4v|ts|m2ts|wmv|flv|mpe?g)$/i;
 
+// Same rule as when saving: a literal "\n" typed in the description is a line break.
+function normDesc(v) {
+  return String(v || '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\\r\\n|\\n|\\r/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+// The description may be several lines (emoji info lines). The file name is the line
+// that ends in a video extension (emoji/symbols in front of it are dropped); else the
+// name read from the video URL; else a one-line description as it is.
 function pickFilename(l) {
-  const d = String(l.desc || '').split('\n')[0].trim();
-  if (VIDEO_EXT.test(d)) return d;      // description looks like the file name
-  if (l.fname) return String(l.fname);  // else the name read from the video URL
-  return d || null;
+  const lines = normDesc(l.desc).split('\n').map(x => x.trim()).filter(Boolean);
+  const hit = lines.find(x => VIDEO_EXT.test(x));
+  if (hit) return hit.replace(/^[^\p{L}\p{N}]+/u, '');
+  if (l.fname) return String(l.fname);
+  return lines.length === 1 ? lines[0] : null;
 }
 
 function toStream(l) {
   const stream = {
     name: String(l.name || 'Custom Links').trim(),
-    description: String(l.desc || l.title || l.url).trim(),
+    description: normDesc(l.desc || l.title || l.url),
     url: l.url
   };
   const hints = {};
@@ -76,7 +90,7 @@ module.exports = async (req, res) => {
     if (route === 'manifest') {
       return L.send(res, 200, {
         id: `community.custom.links.${name}`,
-        version: '5.6.0',
+        version: '5.7.1',
         name: `Custom Links @${name}`,
         description: `Your own video links attached to movies and series by @${name}.`,
         resources: [
