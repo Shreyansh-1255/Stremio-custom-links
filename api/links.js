@@ -2,7 +2,9 @@
 // cookie is missing; on success the server sets a 30-day HttpOnly session
 // cookie, so page reloads never ask the password again until Logout clears
 // it (or the cookie is gone).
-// action: list | add | update | delete | probe | import | key | rotate | logout
+// action: list | add | update | delete | probe | peek | import | key | rotate | logout
+// peek {url}: quick look at a video URL (file name + size, nothing is saved); the add form
+// uses it to fill in the description
 // import {links:[...]}: adds links exported from this page (any account), skipping
 // invalid ones and ones that already exist; returns {links, added, duplicates, invalid, overLimit}
 // key: returns {key}, the secret part of the install URL (created on first use)
@@ -115,6 +117,14 @@ module.exports = async (req, res) => {
     }
 
     if (action === 'list') return L.send(res, 200, links);
+
+    if (action === 'peek') {
+      const url = String(b.url || '').trim().slice(0, 2000);
+      if (!L.validUrl(url)) return L.send(res, 400, { error: 'Enter a valid http(s) link' });
+      if (await L.hit(`rl:probe:${name}`, 3600) > 300) return L.send(res, 429, { error: 'Too many file checks. Try again in an hour.' });
+      const info = await probe(url, { headOnly: true });
+      return L.send(res, 200, { size: info.size || null, fname: info.fname || null, error: info.error || null });
+    }
 
     if (action === 'probe') {
       const item = links.find(l => l.id === b.id);
