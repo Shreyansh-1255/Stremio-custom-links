@@ -90,7 +90,7 @@ module.exports = async (req, res) => {
     if (route === 'manifest') {
       return L.send(res, 200, {
         id: `community.custom.links.${name}`,
-        version: '5.7.1',
+        version: '5.8.0',
         name: `Custom Links @${name}`,
         description: `Your own video links attached to movies and series by @${name}.`,
         resources: [
