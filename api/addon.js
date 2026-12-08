@@ -67,6 +67,10 @@ function baseUrl(req) {
   return /^[a-z0-9.-]+(:\d+)?$/i.test(host) ? `https://${host}` : 'https://stremio-custom-links.vercel.app';
 }
 
+// The "No links found" card (tapping it opens the user's page) is turned off: titles
+// without a link show nothing. Set to true to bring the card back.
+const SHOW_NO_LINKS_CARD = false;
+
 function noLinkCard(req, name) {
   return {
     name: 'No links found',
@@ -90,7 +94,7 @@ module.exports = async (req, res) => {
     if (route === 'manifest') {
       return L.send(res, 200, {
         id: `community.custom.links.${name}`,
-        version: '5.8.1',
+        version: '5.8.2',
         name: `Custom Links @${name}`,
         description: `Your own video links attached to movies and series by @${name}.`,
         resources: [
@@ -113,7 +117,7 @@ module.exports = async (req, res) => {
           String(l.imdb || '').toLowerCase() === base &&
           // links saved for a specific episode only show on that episode
           (!l.se || (s !== null && e !== null && Number(l.se) === s && Number(l.ep) === e)));
-        streams = mine.length ? mine.map(toStream) : [noLinkCard(req, name)];
+        streams = mine.length ? mine.map(toStream) : (SHOW_NO_LINKS_CARD ? [noLinkCard(req, name)] : []);
       }
       return L.send(res, 200, { streams, cacheMaxAge: 0 });
     }
